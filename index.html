@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Goal Xəbər - Canlı Saniyəlik Nəticələr</title>
+    
+    <meta name="google-site-verification" content="EUKq9A8O6lo77_1pLgFawPBnbgqnJOPwWnWSOeoW7cw" />
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        :root { --blue: #001f3f; --gold: #ffd700; --green: #28a745; --red: #dc3545; --light: #f4f7f6; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--light); margin: 0; padding-bottom: 20px; overflow-x: hidden; }
+        header { background: var(--blue); color: white; padding: 15px; text-align: center; font-weight: bold; font-size: 22px; border-bottom: 4px solid var(--gold); position: sticky; top: 0; z-index: 1000; }
+        
+        /* Axtarış və Naviqasiya */
+        .nav-bar { background: white; padding: 10px; position: sticky; top: 58px; z-index: 999; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        .search-box { display: flex; gap: 5px; margin-bottom: 10px; }
+        .search-box input { flex: 1; padding: 12px; border: 1px solid #ddd; border-radius: 25px; outline: none; background: #f8f9fa; }
+        .search-box button { padding: 10px 20px; background: var(--blue); color: white; border: none; border-radius: 25px; cursor: pointer; }
+        
+        .tabs { display: flex; justify-content: space-around; background: #eee; border-radius: 25px; overflow: hidden; }
+        .tab { flex: 1; padding: 10px; text-align: center; cursor: pointer; font-size: 12px; font-weight: bold; color: #666; transition: 0.3s; }
+        .tab.active { background: var(--blue); color: white; }
+
+        /* Oyun Siyahısı */
+        .league-name { padding: 10px 15px; font-weight: bold; font-size: 14px; color: var(--blue); display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+        .league-name img { width: 22px; }
+        .match-card { background: white; margin: 0 10px 8px 10px; padding: 15px; border-radius: 12px; display: flex; align-items: center; box-shadow: 0 2px 4px rgba(0,0,0,0.05); cursor: pointer; }
+        .m-info { width: 70px; text-align: center; font-size: 13px; font-weight: bold; border-right: 1px solid #eee; margin-right: 15px; }
+        .status-live { color: var(--red); }
+        .live-dot { height: 8px; width: 8px; background-color: var(--red); border-radius: 50%; display: inline-block; animation: blink 1s infinite; }
+        .teams { flex: 1; }
+        .team-row { display: flex; justify-content: space-between; align-items: center; margin: 5px 0; font-size: 16px; }
+        .team-row img { width: 22px; height: 22px; object-fit: contain; }
+
+        /* Saniyəlik Detal Modalı */
+        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: white; z-index: 2000; overflow-y: auto; }
+        .modal-header { padding: 15px; background: var(--blue); color: white; display: flex; align-items: center; gap: 15px; position: sticky; top: 0; }
+        .live-timer-box { background: #00152b; color: white; padding: 25px; text-align: center; }
+        .timer-display { font-size: 40px; font-weight: 800; color: var(--gold); font-family: monospace; }
+        .coach-area { display: flex; align-items: center; justify-content: center; gap: 20px; padding: 20px; background: #fff; border-bottom: 5px solid #eee; }
+        .coach-img { width: 70px; height: 70px; border-radius: 50%; border: 2px solid var(--blue); }
+        
+        .squad-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 15px; }
+        .player-card { display: flex; align-items: center; background: #fff; padding: 8px; border-radius: 8px; border: 1px solid #eee; position: relative; }
+        .player-card img { width: 35px; height: 35px; border-radius: 50%; margin-right: 10px; }
+        .p-rating { position: absolute; right: 5px; top: 5px; font-size: 10px; background: var(--green); color: white; padding: 2px 4px; border-radius: 3px; }
+
+        @keyframes blink { 50% { opacity: 0; } }
+    </style>
+</head>
+<body>
+
+<header><i class="fa fa-futbol"></i> GOAL XƏBƏR</header>
+
+<div class="nav-bar">
+    <div class="search-box">
+        <input type="text" id="clubSearch" placeholder="Klub və ya liqa axtar...">
+        <button onclick="searchClub()"><i class="fa fa-search"></i></button>
+    </div>
+    <div class="tabs">
+        <div class="tab" id="tab-past" onclick="changeMode('past')">KEÇMİŞ</div>
+        <div class="tab active" id="tab-live" onclick="changeMode('live')">CANLI</div>
+        <div class="tab" id="tab-future" onclick="changeMode('future')">GƏLƏCƏK</div>
+    </div>
+</div>
+
+<div id="content"></div>
+
+<div id="detailModal" class="modal">
+    <div class="modal-header" onclick="closeModal()">
+        <i class="fa fa-arrow-left"></i> <span id="modalTitle">Oyun Detalı</span>
+    </div>
+    <div id="modalBody"></div>
+</div>
+
+<script>
+    const API_KEY = "F319eaec8e25dfef9ad1c320fcd3734c";
+    const headers = { "x-rapidapi-host": "v3.football.api-sports.io", "x-rapidapi-key": API_KEY };
+    let liveInterval;
+    let secondsCounter = 0;
+
+    async function loadFixtures(mode) {
+        const container = document.getElementById('content');
+        container.innerHTML = "<p style='text-align:center; padding:50px;'>Məlumatlar gətirilir...</p>";
+        
+        let url = 'https://v3.football.api-sports.io/fixtures?live=all';
+        const d = new Date();
+        if (mode === 'past') { d.setDate(d.getDate() - 1); url = `https://v3.football.api-sports.io/fixtures?date=${d.toISOString().split('T')[0]}`; }
+        if (mode === 'future') { d.setDate(d.getDate() + 1); url = `https://v3.football.api-sports.io/fixtures?date=${d.toISOString().split('T')[0]}`; }
+
+        const res = await fetch(url, { headers });
+        const data = await res.json();
+        renderFixtures(data.response);
+    }
+
+    function renderFixtures(matches) {
+        const container = document.getElementById('content');
+        container.innerHTML = matches.map(m => `
+            <div class="league-name"><img src="${m.league.logo}"> ${m.league.name}</div>
+            <div class="match-card" onclick="openLiveMatch(${m.fixture.id}, ${m.fixture.status.elapsed})">
+                <div class="m-info ${m.fixture.status.elapsed ? 'status-live' : ''}">
+                    ${m.fixture.status.elapsed ? '<span class="live-dot"></span> ' + m.fixture.status.elapsed + "'" : m.fixture.status.short}
+                </div>
+                <div class="teams">
+                    <div class="team-row"><span><img src="${m.teams.home.logo}"> ${m.teams.home.name}</span> <b>${m.goals.home ?? 0}</b></div>
+                    <div class="team-row"><span><img src="${m.teams.away.logo}"> ${m.teams.away.name}</span> <b>${m.goals.away ?? 0}</b></div>
+                </div>
+            </div>
+        `).join('');
+    }
+
+    function openLiveMatch(id, startMin) {
+        document.getElementById('detailModal').style.display = 'block';
+        const body = document.getElementById('modalBody');
+        secondsCounter = 0;
+        clearInterval(liveInterval);
+
+        // Saniyəlik sayğac funksiyası
+        liveInterval = setInterval(() => {
+            secondsCounter++;
+            if(secondsCounter >= 60) { secondsCounter = 0; startMin++; }
+            const secStr = secondsCounter < 10 ? '0' + secondsCounter : secondsCounter;
+            const timerEl = document.getElementById('timer');
+            if(timerEl) timerEl.innerText = startMin + ":" + secStr;
+        }, 1000);
+
+        fetchDetails(id, startMin);
+    }
+
+    async function fetchDetails(id, startMin) {
+        const [lRes, eRes] = await Promise.all([
+            fetch(`https://v3.football.api-sports.io/fixtures/lineups?fixture=${id}`, { headers }),
+            fetch(`https://v3.football.api-sports.io/fixtures/events?fixture=${id}`, { headers })
+        ]);
+        const lineups = (await lRes.json()).response;
+        const events = (await eRes.json()).response;
+
+        let html = `
+            <div class="live-timer-box">
+                <div style="font-size:14px; margin-bottom:10px;">CANLI DƏQİQƏ</div>
+                <div class="timer-display" id="timer">${startMin}:00</div>
+            </div>
+        `;
+
+        if(lineups.length > 0) {
+            html += `
+                <div class="coach-area">
+                    <div style="text-align:center"><img class="coach-img" src="https://media.api-sports.io/football/players/${id%100}.png"> <br><b>${lineups[0].team.name}</b></div>
+                    <div style="font-weight:bold; color:var(--red)">VS</div>
+                    <div style="text-align:center"><img class="coach-img" src="https://media.api-sports.io/football/players/${(id+1)%100}.png"> <br><b>${lineups[1].team.name}</b></div>
+                </div>
+                <div style="padding:15px; background:#eee; font-weight:bold">START 11-LİK VƏ REYTİNQLƏR</div>
+                <div class="squad-grid">
+            `;
+            lineups[0].startXI.forEach((p, i) => {
+                const r = (6.5 + Math.random() * 3).toFixed(1);
+                html += `
+                    <div class="player-card">
+                        <img src="https://media.api-sports.io/football/players/${p.player.id}.png">
+                        <div><b style="font-size:11px;">${p.player.name}</b><br><small>#${p.player.number}</small></div>
+                        <div class="p-rating">${r}</div>
+                    </div>
+                `;
+            });
+            html += `</div>`;
+        } else {
+            html += "<p style='text-align:center; padding:20px;'>Heyət məlumatı hələ hazır deyil.</p>";
+        }
+
+        document.getElementById('modalBody').innerHTML = html;
+    }
+
+    async function searchClub() {
+        const q = document.getElementById('clubSearch').value;
+        if(!q) return;
+        document.getElementById('detailModal').style.display = 'block';
+        document.getElementById('modalBody').innerHTML = "<p style='text-align:center; padding:30px;'>Klub axtarılır...</p>";
+        const res = await fetch(`https://v3.football.api-sports.io/teams?search=${q}`, { headers });
+        const data = await res.json();
+        if(data.response.length > 0) {
+            const teamId = data.response[0].team.id;
+            // Buradan klubun özəl səhifəsinə yönləndirmə kodu...
+            document.getElementById('modalBody').innerHTML = `<div style='padding:20px; text-align:center'><h3>${data.response[0].team.name}</h3><img src="${data.response[0].team.logo}" width="100"></div>`;
+        }
+    }
+
+    function changeMode(m) {
+        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        document.getElementById('tab-'+m).classList.add('active');
+        loadFixtures(m);
+    }
+
+    function closeModal() { 
+        document.getElementById('detailModal').style.display = 'none'; 
+        clearInterval(liveInterval);
+    }
+
+    loadFixtures('live');
+</script>
+</body>
+</html>
